@@ -75,12 +75,30 @@ Each field the engine describes carries the following metadata:
   `skills/SensitiveDataTaxonomy.java`. (`phi_data` exists in the model but is
   dormant — not classified or surfaced.)
 
+## Sensitive-data tokenization
+
+- Any field flagged `pci_data` **or** `npi_data` has its `sample_values`
+  replaced with **format-preserving tokens** before the response leaves the
+  backend — raw sensitive values never reach the frontend or any download.
+- Masking is applied in `MetadataEnhancementSkill.enhance()` (Phase 4, after the
+  flags are known) via `TokenizationSkill`. Non-sensitive fields pass through
+  unchanged.
+- Examples: `4111-1111-1111-1234` → `****-****-****-1234`, `123-45-6789` →
+  `***-**-6789`, `jane@example.com` → `j***@*****.com`, `Jane Doe` → `J*** D**`,
+  `ACC-00124` → `ACC-*****`.
+- The React preview marks tokenized rows with a lock icon and a red highlight,
+  offers a **Show tokenized / Show masked** toggle (`[PROTECTED]`), and counts
+  tokenized fields in the stats banner. Downloads (JSON/CSV/PDF) are generated
+  client-side from the already-tokenized response, so they inherit the masking.
+- Details: `.claude/skills/tokenization.md`.
+
 ## Component reference
 
 Detailed per-component documentation lives alongside the code conventions:
 
 - `.claude/skills/format-detection.md` — `FileFormatDetectionSkill`
 - `.claude/skills/normalization.md` — `DataNormalizationSkill`
+- `.claude/skills/tokenization.md` — `TokenizationSkill`
 - `.claude/skills/excel-parser.md` — `ExcelParserAgent`
 - `.claude/skills/xml-parser.md` — `XmlParserAgent`
 - `.claude/agents/orchestrator.md` — `FileParserOrchestrator`

@@ -36,6 +36,23 @@ const FLAG_CATEGORIES = [
   { key: "pci", label: "PCI", field: "pci_data", color: "var(--red)",    dim: "var(--red-dim)" },
 ];
 
+// A field is tokenized by the backend whenever it is flagged PCI or NPI — its
+// sample values arrive already masked (raw values never leave the server).
+const isTokenized = (field) => !!(field.pci_data || field.npi_data);
+
+// Small padlock shown beside masked sample values so users know the value is protected.
+function LockIcon({ title = "Tokenized — masked by the server" }) {
+  return (
+    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="var(--red)" strokeWidth="2"
+      strokeLinecap="round" strokeLinejoin="round" aria-label={title} role="img"
+      style={{ flexShrink: 0 }}>
+      <title>{title}</title>
+      <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+      <path d="M7 11V7a5 5 0 0110 0v4" />
+    </svg>
+  );
+}
+
 // One-click toggle chip styled like its category badge — lit when on, muted when off.
 // A user corrects what the model flagged; the stats/banner derive from these values.
 function FlagChip({ label, on, color, dim, onToggle }) {
@@ -95,6 +112,9 @@ export default function PreviewPage({ metadata, onProceed, onBack }) {
   const [editingIdx, setEditingIdx] = useState(null);
   const [search, setSearch]         = useState("");
   const [page, setPage]             = useState(0);
+  // How tokenized sample values are shown: "tokenized" = format-preserving
+  // tokens (****-****-****-1234); "masked" = the whole value as [PROTECTED].
+  const [maskMode, setMaskMode]     = useState("tokenized");
   const textareaRef = useRef(null);
 
   // Tag editing state: which tag is open for inline edit, its draft text, and
@@ -172,6 +192,11 @@ export default function PreviewPage({ metadata, onProceed, onBack }) {
   );
   const detected = FLAG_CATEGORIES.filter(c => counts[c.key] > 0);
 
+  // Fields whose sample values are tokenized (PCI or NPI). Drives the tokenized
+  // count chip, the warning badge, the toggle visibility and the row highlight.
+  const tokenizedCount = fields.filter(isTokenized).length;
+  const hasSensitive = tokenizedCount > 0;
+
   // Pagination — show PAGE_SIZE rows at a time.
   const totalPages = Math.max(1, Math.ceil(visibleFields.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages - 1);
@@ -212,6 +237,14 @@ export default function PreviewPage({ metadata, onProceed, onBack }) {
             <div className="stat-chip-label">{c.label}</div>
           </div>
         ))}
+        {hasSensitive && (
+          <div className="stat-chip" style={{ borderColor: "var(--red)" }}>
+            <div className="stat-chip-value" style={{ color: "var(--red)", display: "flex", alignItems: "center", justifyContent: "center", gap: 4 }}>
+              <LockIcon title="Tokenized fields" />{tokenizedCount}
+            </div>
+            <div className="stat-chip-label">Tokenized</div>
+          </div>
+        )}
       </div>
 
       {/* ── Sensitive-data banner — lists every detected category ── */}
@@ -221,13 +254,22 @@ export default function PreviewPage({ metadata, onProceed, onBack }) {
             <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/>
             <line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
           </svg>
-          <span>
+          <span style={{ flex: 1 }}>
             <strong>Sensitive data detected.</strong>{" "}
             {detected.map((c, i) => (
               <span key={c.key}>{i > 0 ? " · " : ""}{counts[c.key]} <strong>{c.label}</strong></span>
             ))}
             . Review handling before submitting to the Exchange.
+            {hasSensitive && (
+              <> Sample values for the {tokenizedCount} PCI/NPI field{tokenizedCount > 1 ? "s" : ""} are
+              tokenized — real values never leave the server.</>
+            )}
           </span>
+          {hasSensitive && (
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 5, flexShrink: 0, fontFamily: "var(--font-mono)", fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.5px", color: "var(--red)", background: "var(--red-dim)", border: "1px solid var(--red)", borderRadius: 4, padding: "3px 8px" }}>
+              <LockIcon title="Tokenization active" />PCI/NPI · Tokenized
+            </span>
+          )}
         </div>
       )}
 
@@ -284,6 +326,27 @@ export default function PreviewPage({ metadata, onProceed, onBack }) {
             {visibleFields.length}/{fields.length} fields
           </span>
         )}
+
+        {/* Reveal-mode toggle for tokenized sample values — only when any exist. */}
+        {hasSensitive && (
+          <button
+            type="button"
+            onClick={() => setMaskMode(m => (m === "tokenized" ? "masked" : "tokenized"))}
+            title={maskMode === "tokenized"
+              ? "Showing format-preserving tokens — click to fully mask"
+              : "Showing fully masked values — click to show tokens"}
+            style={{
+              display: "inline-flex", alignItems: "center", gap: 6, whiteSpace: "nowrap",
+              marginLeft: "auto", cursor: "pointer",
+              fontFamily: "var(--font-mono)", fontSize: 11, fontWeight: 600,
+              padding: "6px 12px", borderRadius: 8,
+              border: "1.5px solid var(--red)", background: "var(--red-dim)", color: "var(--red)",
+            }}
+          >
+            <LockIcon title="" />
+            {maskMode === "tokenized" ? "Show masked" : "Show tokenized"}
+          </button>
+        )}
       </div>
 
       {/* ── Table ── */}
@@ -327,8 +390,12 @@ export default function PreviewPage({ metadata, onProceed, onBack }) {
             ) : pageFields.map((field) => {
               const realIdx = fields.findIndex(f => f.field_name === field.field_name);
               const isEditing = editingIdx === realIdx;
+              const tok = isTokenized(field);
               return (
-                <tr key={field.field_name}>
+                <tr
+                  key={field.field_name}
+                  style={tok ? { background: "rgba(239,68,68,0.05)" } : undefined}
+                >
                   <td style={{ color: "var(--text-3)", fontFamily: "var(--font-mono)", fontSize: 11, whiteSpace: "nowrap" }}>
                     {String(realIdx + 1).padStart(2, "0")}
                   </td>
@@ -348,9 +415,17 @@ export default function PreviewPage({ metadata, onProceed, onBack }) {
                   </td>
                   <td>
                     <div className="sample-values">
-                      {(field.sample_values || []).slice(0, 3).map((v, i) => (
-                        <span key={i} className="sample-value">{v}</span>
-                      ))}
+                      {tok
+                        ? (field.sample_values || []).slice(0, 3).map((v, i) => (
+                            <span key={i} className="sample-value" title="Tokenized — real value hidden by the server"
+                              style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "var(--red)" }}>
+                              <LockIcon />
+                              {maskMode === "masked" ? "[PROTECTED]" : v}
+                            </span>
+                          ))
+                        : (field.sample_values || []).slice(0, 3).map((v, i) => (
+                            <span key={i} className="sample-value">{v}</span>
+                          ))}
                     </div>
                   </td>
                   <td style={{ minWidth: 150 }}>

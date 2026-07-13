@@ -50,15 +50,20 @@ public class MetadataEnhancementSkill {
     /** Generates format-preserving synthetic samples so real values never reach Claude. */
     private final SampleSanitizer sampleSanitizer;
 
+    /** Masks sample values of PCI/NPI fields before they leave the backend. */
+    private final TokenizationSkill tokenizationSkill;
+
     public MetadataEnhancementSkill(@Value("${llm.api.key:}") String apiKey,
                                     @Value("${llm.model}") String modelName,
                                     @Value("${llm.effort:MEDIUM}") String effortConfig,
                                     @Value("${llm.maxTokens:16000}") long maxTokens,
-                                    SampleSanitizer sampleSanitizer) {
+                                    SampleSanitizer sampleSanitizer,
+                                    TokenizationSkill tokenizationSkill) {
         this.modelName = modelName;
         this.effortConfig = effortConfig;
         this.maxTokens = maxTokens;
         this.sampleSanitizer = sampleSanitizer;
+        this.tokenizationSkill = tokenizationSkill;
         // Defer to the local fallback (rather than failing app startup) when no key is present.
         this.client = (apiKey == null || apiKey.isBlank())
                 ? null
@@ -137,7 +142,7 @@ public class MetadataEnhancementSkill {
         }
 
         // =========================================================================
-        // PHASE 4: COMPLIANCE METRIC CARD ACCUMULATION
+        // PHASE 4: COMPLIANCE METRIC CARD ACCUMULATION + SENSITIVE-DATA TOKENIZATION
         // =========================================================================
         int piiCount = 0;
         int npiCount = 0;
@@ -146,6 +151,13 @@ public class MetadataEnhancementSkill {
             if (meta.isPiiData()) piiCount++;
             if (meta.isNpiData()) npiCount++;
             if (meta.isPciData()) pciCount++;
+
+            // Any PCI or NPI field has its sample values replaced with
+            // format-preserving tokens here — the raw values must never leave the
+            // backend. Non-sensitive fields pass through unchanged.
+            boolean sensitive = meta.isPciData() || meta.isNpiData();
+            meta.setSampleValues(
+                    tokenizationSkill.tokenizeSamples(meta.getSampleValues(), meta.getDataType(), sensitive));
         }
 
         // Bind finalized metric sums onto the response root to render top UI dashboard metrics
