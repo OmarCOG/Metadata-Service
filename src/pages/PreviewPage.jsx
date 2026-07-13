@@ -88,13 +88,30 @@ function ClassificationGuide() {
   );
 }
 
-const PAGE_SIZE = 8;
+const DEFAULT_PAGE_SIZE = 8;
+const PAGE_SIZE_OPTIONS = [8, 16, 24, 50];
+
+// Builds a compact list of page indices to render as buttons, inserting an
+// "…" gap marker when there are more pages than we want to show at once.
+// Always keeps the first/last page and a window around the current page.
+function getPageItems(current, total) {
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i);
+  const items = [0];
+  const start = Math.max(1, current - 1);
+  const end = Math.min(total - 2, current + 1);
+  if (start > 1) items.push("…");
+  for (let i = start; i <= end; i++) items.push(i);
+  if (end < total - 2) items.push("…");
+  items.push(total - 1);
+  return items;
+}
 
 export default function PreviewPage({ metadata, onProceed, onBack }) {
   const [fields, setFields]         = useState(metadata.fields);
   const [editingIdx, setEditingIdx] = useState(null);
   const [search, setSearch]         = useState("");
   const [page, setPage]             = useState(0);
+  const [pageSize, setPageSize]     = useState(DEFAULT_PAGE_SIZE);
   const textareaRef = useRef(null);
 
   // Tag editing state: which tag is open for inline edit, its draft text, and
@@ -172,11 +189,11 @@ export default function PreviewPage({ metadata, onProceed, onBack }) {
   );
   const detected = FLAG_CATEGORIES.filter(c => counts[c.key] > 0);
 
-  // Pagination — show PAGE_SIZE rows at a time.
-  const totalPages = Math.max(1, Math.ceil(visibleFields.length / PAGE_SIZE));
+  // Pagination — show `pageSize` rows at a time (user-adjustable).
+  const totalPages = Math.max(1, Math.ceil(visibleFields.length / pageSize));
   const safePage = Math.min(page, totalPages - 1);
-  const pageStart = safePage * PAGE_SIZE;
-  const pageFields = visibleFields.slice(pageStart, pageStart + PAGE_SIZE);
+  const pageStart = safePage * pageSize;
+  const pageFields = visibleFields.slice(pageStart, pageStart + pageSize);
 
   return (
     <div>
@@ -284,6 +301,38 @@ export default function PreviewPage({ metadata, onProceed, onBack }) {
             {visibleFields.length}/{fields.length} fields
           </span>
         )}
+
+        {/* Rows-per-page control — sits at the right end of the search row */}
+        <label style={{ display: "flex", alignItems: "center", gap: 7, marginLeft: "auto", fontSize: 12, color: "var(--text-2)", whiteSpace: "nowrap" }}>
+          Rows per page
+          <select
+            value={pageSize}
+            onChange={e => { setPageSize(Number(e.target.value)); setPage(0); }}
+            aria-label="Rows per page"
+            style={{
+              background: "#ffffff",
+              color: "#1e293b",
+              border: "1.5px solid #cbd5e1",
+              borderRadius: 8,
+              padding: "7px 28px 7px 10px",
+              fontSize: 13,
+              fontFamily: "Inter, sans-serif",
+              fontWeight: 600,
+              cursor: "pointer",
+              outline: "none",
+              appearance: "none",
+              backgroundImage: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E\")",
+              backgroundRepeat: "no-repeat",
+              backgroundPosition: "right 9px center",
+            }}
+            onFocus={e => { e.target.style.borderColor = "#103a63"; e.target.style.boxShadow = "0 0 0 3px rgba(16,58,99,0.14)"; }}
+            onBlur={e  => { e.target.style.borderColor = "#cbd5e1"; e.target.style.boxShadow = "none"; }}
+          >
+            {PAGE_SIZE_OPTIONS.map(n => (
+              <option key={n} value={n}>{n}</option>
+            ))}
+          </select>
+        </label>
       </div>
 
       {/* ── Table ── */}
@@ -484,13 +533,13 @@ export default function PreviewPage({ metadata, onProceed, onBack }) {
         </table>
       </div>
 
-      {/* ── Pagination (8 rows per page) ── */}
-      {visibleFields.length > PAGE_SIZE && (
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 14, fontSize: 13, color: "var(--text-2)" }}>
+      {/* ── Pagination — Prev/Next plus a direct jump to any page ── */}
+      {visibleFields.length > pageSize && (
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 14, fontSize: 13, color: "var(--text-2)", flexWrap: "wrap", gap: 10 }}>
           <span style={{ fontFamily: "var(--font-mono)", fontSize: 12 }}>
-            Showing {pageStart + 1}–{Math.min(pageStart + PAGE_SIZE, visibleFields.length)} of {visibleFields.length}
+            Showing {pageStart + 1}–{Math.min(pageStart + pageSize, visibleFields.length)} of {visibleFields.length}
           </span>
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
             <button
               className="btn btn-ghost btn-sm"
               onClick={() => setPage(p => Math.max(0, p - 1))}
@@ -500,7 +549,34 @@ export default function PreviewPage({ metadata, onProceed, onBack }) {
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
               Prev
             </button>
-            <span style={{ fontFamily: "var(--font-mono)", fontSize: 12 }}>Page {safePage + 1} / {totalPages}</span>
+
+            {getPageItems(safePage, totalPages).map((item, i) =>
+              item === "…" ? (
+                <span key={`gap-${i}`} style={{ padding: "0 4px", color: "var(--text-3)", fontFamily: "var(--font-mono)", fontSize: 12, userSelect: "none" }}>
+                  …
+                </span>
+              ) : (
+                <button
+                  key={item}
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setPage(item)}
+                  aria-label={`Go to page ${item + 1}`}
+                  aria-current={item === safePage ? "page" : undefined}
+                  style={{
+                    minWidth: 34,
+                    justifyContent: "center",
+                    fontFamily: "var(--font-mono)",
+                    padding: "6px 8px",
+                    ...(item === safePage
+                      ? { background: "var(--navy)", color: "#fff", borderColor: "var(--navy)", fontWeight: 700 }
+                      : {}),
+                  }}
+                >
+                  {item + 1}
+                </button>
+              )
+            )}
+
             <button
               className="btn btn-ghost btn-sm"
               onClick={() => setPage(p => Math.min(totalPages - 1, p + 1))}
