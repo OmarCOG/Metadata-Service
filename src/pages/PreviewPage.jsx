@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import { fetchTaxonomy } from "../utils/api";
+import { formatBytes } from "../utils/parser";
 
 // Inline styles for the tag editor — kept here to match the file's existing
 // inline-style approach and reuse the .tag visual language from styles.css.
@@ -223,6 +224,12 @@ export default function PreviewPage({ metadata, onProceed, onBack }) {
           <div className="stat-chip-value" style={{ color: "var(--green)" }}>{metadata.file_format.toUpperCase()}</div>
           <div className="stat-chip-label">Format</div>
         </div>
+        {metadata.file_size != null && (
+          <div className="stat-chip">
+            <div className="stat-chip-value">{formatBytes(metadata.file_size)}</div>
+            <div className="stat-chip-label">File Size</div>
+          </div>
+        )}
         {detected.map(c => (
           <div key={c.key} className="stat-chip" style={{ borderColor: c.color }}>
             <div className="stat-chip-value" style={{ color: c.color }}>{counts[c.key]}</div>

@@ -39,11 +39,11 @@ export async function analyzeFile(file) {
   }
 
   const data = await res.json();
-  return mapResponse(data, file.name);
+  return mapResponse(data, file.name, file.size);
 }
 
 /** Maps the backend EnhancedMetadataResponse to the UI metadata contract. */
-function mapResponse(data, fallbackFileName) {
+function mapResponse(data, fallbackFileName, fileSize) {
   const fields = (data.fields || []).map((f) => ({
     field_name: f.fieldName,
     data_type: f.dataType,
@@ -62,6 +62,7 @@ function mapResponse(data, fallbackFileName) {
   return {
     source_file: data.fileName || fallbackFileName,
     file_format: data.fileFormat,
+    file_size: fileSize,
     record_count: data.totalRecords ?? 0,
     field_count: data.totalFields ?? fields.length,
     // The backend does not stamp a timestamp; record when the UI received it.
